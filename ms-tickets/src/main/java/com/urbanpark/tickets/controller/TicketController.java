@@ -1,6 +1,7 @@
 package com.urbanpark.tickets.controller;
 
 import com.urbanpark.tickets.model.Ticket;
+import com.urbanpark.tickets.service.DockerDemoService;
 import com.urbanpark.tickets.service.TicketService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ import java.util.Map;
 public class TicketController {
 
     private final TicketService service;
+    private final DockerDemoService dockerDemoService;
 
     @GetMapping
     @PreAuthorize("hasAnyRole('CLIENTE','OPERADOR','ADMIN')")
@@ -45,11 +47,44 @@ public class TicketController {
         return service.ocupacionRemota(authorization);
     }
 
+    /** Demo: estado del contenedor ms-espacios (docker). Solo ADMIN. */
+    @GetMapping("/demo/espacios/status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Map<String, Object> espaciosStatus() {
+        return dockerDemoService.statusEspacios();
+    }
+
+    /** Demo: docker stop ms-espacios. Solo ADMIN. */
+    @PostMapping("/demo/espacios/stop")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Map<String, Object> espaciosStop() {
+        return dockerDemoService.stopEspacios();
+    }
+
+    /** Demo: docker start ms-espacios. Solo ADMIN. */
+    @PostMapping("/demo/espacios/start")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Map<String, Object> espaciosStart() {
+        return dockerDemoService.startEspacios();
+    }
+
     /** Sincroniza estado de plazas con tickets ABIERTO (ADMIN). */
     @PostMapping("/reconciliar-plazas")
     @PreAuthorize("hasRole('ADMIN')")
     public Map<String, Object> reconciliarPlazas(@RequestHeader("Authorization") String authorization) {
         return service.reconciliarPlazas(authorization);
+    }
+
+    /**
+     * Tras pagar con ms-espacios caído: libera plazas pendientes cuando el servicio vuelve.
+     * CLIENTE solo las suyas; OPERADOR/ADMIN todas.
+     */
+    @PostMapping("/sincronizar-liberaciones")
+    @PreAuthorize("hasAnyRole('CLIENTE','OPERADOR','ADMIN')")
+    public Map<String, Object> sincronizarLiberaciones(
+            @RequestHeader("Authorization") String authorization,
+            @AuthenticationPrincipal Jwt jwt) {
+        return service.sincronizarLiberacionesPendientes(authorization, jwt);
     }
 
     @PostMapping("/abrir")

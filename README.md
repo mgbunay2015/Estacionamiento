@@ -27,12 +27,39 @@ Keycloak admin: [http://localhost:8080](http://localhost:8080) → `admin` / `ad
 ```
 Navegador → Nginx (:80)
               ├─ /                 frontend HTML
+              ├─ /api/auth/**      ms-auth (:8085) → Keycloak Admin API
+              ├─ /api/admin/**     ms-auth (:8085) → usuarios (ADMIN)
+              ├─ /api/perfil/**    ms-auth (:8085) → perfil propio
               ├─ /api/espacios/**  ms-espacios (:8081) + PostgreSQL
               ├─ /api/vehiculos/** ms-vehiculos (:8082) + PostgreSQL
               ├─ /api/tickets/**   ms-tickets (:8083) + PostgreSQL
               ├─ /api/ia/**        ms-ia (:8084)
-              └─ Keycloak (:8080)  JWT / roles
+              └─ Keycloak (:8080)  JWT / roles (fuente de verdad de usuarios)
 ```
+
+### Tabs por rol
+
+| Rol | Pantallas |
+|-----|-----------|
+| CLIENTE | Plazas · Mis vehículos · Mis tickets · IA · Mi perfil · Sesión JWT |
+| OPERADOR | Plazas · Vehículos · Tickets · Mi perfil · Sesión JWT |
+| ADMIN | Todo lo anterior + Reporte IA · Resilience · **Usuarios** |
+
+### ms-auth (usuarios / perfiles)
+
+Sin base de datos propia: usa el client `urbanpark-backend` (service account) contra Keycloak Admin API.
+
+| Método | Ruta | Quién |
+|--------|------|-------|
+| POST | `/api/auth/register` | Público (alta CLIENTE / OPERADOR / ADMIN) |
+| GET/POST | `/api/admin/users` | ADMIN |
+| PUT | `/api/admin/users/{id}` | ADMIN (datos / enabled) |
+| PUT | `/api/admin/users/{id}/roles` | ADMIN |
+| PUT | `/api/admin/users/{id}/password` | ADMIN |
+| GET/PUT | `/api/perfil/me` | Autenticado |
+| PUT | `/api/perfil/me/password` | Autenticado |
+
+Si el realm ya existía antes de añadir roles al service account, recrea Keycloak (`docker compose down` y vuelve a subir) o asígnalos en Admin Console → Clients → `urbanpark-backend` → Service account roles → `realm-management`.
 
 ### Mapeo modelo gimnasio → Urban Park
 
@@ -41,14 +68,20 @@ Navegador → Nginx (:80)
 | Miembros / actividades | Vehículos / plazas |
 | Check-in membresía | Ticket entrada/salida |
 | Recomendación rutina (IA) | Recomendación de plaza (IA) |
+| auth-service + Keycloak | ms-auth + Keycloak |
 
 ## Resilience4j
 
 `ms-tickets` llama a `ms-espacios` con **OpenFeign + Circuit Breaker + Retry**.
 
-Demo en UI: pestaña **Tickets** → **Probar Resilience4j** (`GET /api/tickets/ocupacion`).
+Demo en UI: pestaña **Resilience** (solo ADMIN).
 
-Para forzar fallback: `docker compose stop ms-espacios` y vuelve a probar.
+Para forzar fallback usa los botones **Detener ms-espacios** / **Iniciar ms-espacios** en esa pestaña
+(o manualmente: `docker compose stop ms-espacios` / `docker compose start ms-espacios`).
+
+**Pago con ms-espacios caído:** puedes **Cerrar / cobrar** igual; el ticket queda pagado y marca
+`liberacionPendiente`. Al **Iniciar ms-espacios** (o con **Sincronizar plazas** en Tickets) se verifica
+el pago y se libera la plaza.
 
 ## IA (Ollama)
 

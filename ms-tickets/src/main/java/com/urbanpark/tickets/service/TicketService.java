@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -112,17 +113,103 @@ public class TicketService {
         if ("CERRADO".equals(ticket.getEstado())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El ticket ya está cerrado");
         }
+
+        boolean liberacionPendiente = false;
         try {
             espaciosClient.liberar(ticket.getEspacioId(), authorization);
         } catch (FeignException ex) {
-            throw mapEspaciosError(ex, ticket.getEspacioId());
+            if (esEspaciosNoDisponible(ex)) {
+                // Pago/cierre no depende de ms-espacios: se cobra y se sincroniza después
+                liberacionPendiente = true;
+            } else if (ex.status() != 404) {
+                throw mapEspaciosError(ex, ticket.getEspacioId());
+            }
+            // 404: plaza no existe → nada que liberar
         }
+
         ticket.setSalida(LocalDateTime.now());
         ticket.setEstado("CERRADO");
+        ticket.setLiberacionPendiente(liberacionPendiente);
         long minutos = Math.max(1, Duration.between(ticket.getEntrada(), ticket.getSalida()).toMinutes());
         double horas = Math.ceil(minutos / 60.0);
-        ticket.setMontoTotal(Math.round(horas * ticket.getTarifaHora() * 100.0) / 100.0);
+        double tarifa = ticket.getTarifaHora() != null ? ticket.getTarifaHora() : 0;
+        ticket.setMontoTotal(Math.round(horas * tarifa * 100.0) / 100.0);
         return repository.save(ticket);
+    }
+
+    /**
+     * Reintenta liberar plazas de tickets ya cobrados mientras ms-espacios estaba caído.
+     * Cualquier rol autenticado (CLIENTE solo los suyos).
+     */
+    public Map<String, Object> sincronizarLiberacionesPendientes(String authorization, Jwt jwt) {
+        List<Ticket> pendientes;
+        if (AuthSupport.esClienteSolo(jwt)) {
+            pendientes = repository.findByUsuarioIgnoreCaseAndLiberacionPendienteTrue(
+                    AuthSupport.username(jwt));
+        } else {
+            pendientes = repository.findByLiberacionPendienteTrue();
+        }
+
+        int liberadas = 0;
+        int fallidas = 0;
+        int sinCambio = 0;
+        List<String> detalle = new ArrayList<>();
+
+        if (pendientes.isEmpty()) {
+            Map<String, Object> empty = new LinkedHashMap<>();
+            empty.put("pendientes", 0);
+            empty.put("liberadas", 0);
+            empty.put("fallidas", 0);
+            empty.put("mensaje", "No hay liberaciones pendientes");
+            empty.put("detalle", List.of());
+            return empty;
+        }
+
+        for (Ticket t : pendientes) {
+            // Si aún hay un ticket ABIERTO en esa plaza, no liberar
+            Optional<Ticket> abierto = repository.findByEspacioIdAndEstado(t.getEspacioId(), "ABIERTO");
+            if (abierto.isPresent()) {
+                t.setLiberacionPendiente(false);
+                repository.save(t);
+                sinCambio++;
+                detalle.add(t.getCodigo() + ": hay ticket abierto, se cancela pendiente");
+                continue;
+            }
+            try {
+                espaciosClient.liberar(t.getEspacioId(), authorization);
+                t.setLiberacionPendiente(false);
+                repository.save(t);
+                liberadas++;
+                detalle.add(t.getCodigo() + " → plaza " + t.getEspacioCodigo() + " disponible");
+            } catch (FeignException ex) {
+                if (ex.status() == 404) {
+                    t.setLiberacionPendiente(false);
+                    repository.save(t);
+                    liberadas++;
+                    detalle.add(t.getCodigo() + ": plaza no existe, pendiente limpiado");
+                } else if (esEspaciosNoDisponible(ex)) {
+                    fallidas++;
+                    detalle.add(t.getCodigo() + ": ms-espacios aún no disponible");
+                } else {
+                    fallidas++;
+                    detalle.add(t.getCodigo() + ": error " + ex.status());
+                }
+            }
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("pendientesIniciales", pendientes.size());
+        out.put("liberadas", liberadas);
+        out.put("fallidas", fallidas);
+        out.put("sinCambio", sinCambio);
+        out.put("pendientesRestantes", repository.countByLiberacionPendienteTrue());
+        out.put("mensaje", liberadas > 0
+                ? "Sincronizado: " + liberadas + " plaza(s) marcada(s) como disponible(s)"
+                : (fallidas > 0
+                    ? "Aún no se pudo sincronizar (¿ms-espacios sigue caído?)"
+                    : "Sin cambios"));
+        out.put("detalle", detalle);
+        return out;
     }
 
     /**
@@ -175,10 +262,14 @@ public class TicketService {
                     espaciosClient.liberar(p.getId(), authorization);
                     liberadas++;
                     detalle.add("Liberada " + p.getCodigo() + " (sin ticket abierto)");
+                    limpiarPendientesDePlaza(p.getId());
                 } catch (FeignException ex) {
                     detalle.add("Error liberando " + p.getCodigo() + ": " + ex.status());
                 }
             } else {
+                if (!debeEstarOcupada) {
+                    limpiarPendientesDePlaza(p.getId());
+                }
                 yaOk++;
             }
         }
@@ -292,6 +383,22 @@ public class TicketService {
                 "ocupados", 0,
                 "libres", 0
         );
+    }
+
+    private void limpiarPendientesDePlaza(Long espacioId) {
+        if (espacioId == null) return;
+        for (Ticket t : repository.findByLiberacionPendienteTrue()) {
+            if (espacioId.equals(t.getEspacioId())) {
+                t.setLiberacionPendiente(false);
+                repository.save(t);
+            }
+        }
+    }
+
+    /** ms-espacios caído, timeout, circuit o 5xx. */
+    private boolean esEspaciosNoDisponible(FeignException ex) {
+        int status = ex.status();
+        return status < 0 || status == 502 || status == 503 || status == 504 || status >= 500;
     }
 
     private ResponseStatusException mapEspaciosError(FeignException ex, Long espacioId) {

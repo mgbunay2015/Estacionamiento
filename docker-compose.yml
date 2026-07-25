@@ -31,6 +31,7 @@ services:
 
   keycloak:
     image: quay.io/keycloak/keycloak:24.0
+    hostname: keycloak
     command: ["start-dev", "--import-realm"]
     environment:
       KEYCLOAK_ADMIN: admin
@@ -46,6 +47,7 @@ services:
       - ./keycloak/urbanpark-realm.json:/opt/keycloak/data/import/urbanpark-realm.json
     ports:
       - "8080:8080"
+    restart: unless-stopped
     networks: [urban-net]
 
   ms-espacios:
@@ -76,6 +78,9 @@ services:
       SPRING_DATASOURCE_PASSWORD: urban123
       ESPACIOS_URL: http://ms-espacios:8081
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/urbanpark/protocol/openid-connect/certs
+    volumes:
+      # Demo Resilience: botones stop/start de ms-espacios desde la UI (ADMIN)
+      - /var/run/docker.sock:/var/run/docker.sock
     depends_on: [db-tickets, ms-espacios, keycloak]
     networks: [urban-net]
 
@@ -90,6 +95,17 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on: [ms-espacios, ms-tickets, keycloak]
+    networks: [urban-net]
+
+  ms-auth:
+    build: ./ms-auth
+    environment:
+      KEYCLOAK_SERVER_URL: http://keycloak:8080
+      KEYCLOAK_REALM: urbanpark
+      KEYCLOAK_ADMIN_CLIENT_ID: urbanpark-backend
+      KEYCLOAK_ADMIN_CLIENT_SECRET: urbanpark-secret
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/urbanpark/protocol/openid-connect/certs
+    depends_on: [keycloak]
     networks: [urban-net]
 
   # Ollama opcional en Docker (solo si NO tienes Ollama en el host).
@@ -130,7 +146,8 @@ services:
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./frontend:/usr/share/nginx/html:ro
-    depends_on: [ms-espacios, ms-vehiculos, ms-tickets, ms-ia, keycloak]
+    depends_on: [ms-espacios, ms-vehiculos, ms-tickets, ms-ia, ms-auth, keycloak]
+    restart: unless-stopped
     networks: [urban-net]
 
 networks:

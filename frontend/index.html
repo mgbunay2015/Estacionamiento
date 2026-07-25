@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=46" />
+  <link rel="stylesheet" href="css/styles.css?v=50" />
 </head>
 <body>
   <div class="asphalt" aria-hidden="true">
@@ -141,6 +141,56 @@
     </div>
   </div>
 
+  <div id="modal-user" class="modal" hidden>
+    <div class="modal-card modal-card-form">
+      <h3 id="modal-user-title">Editar usuario</h3>
+      <form id="form-user-edit" class="stack">
+        <input type="hidden" name="id" id="edit-user-id" />
+        <label>Nombre
+          <input name="firstName" id="edit-firstName" required />
+        </label>
+        <label>Apellido
+          <input name="lastName" id="edit-lastName" required />
+        </label>
+        <label>Email
+          <input name="email" id="edit-email" type="email" required />
+        </label>
+        <label>Perfil
+          <select name="role" id="edit-role">
+            <option value="CLIENTE">CLIENTE</option>
+            <option value="OPERADOR">OPERADOR</option>
+            <option value="ADMIN">ADMIN</option>
+          </select>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" name="enabled" id="edit-enabled" />
+          Activo
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost dark" id="modal-user-cancel">Cancelar</button>
+          <button type="submit" class="btn primary">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="modal-password" class="modal" hidden>
+    <div class="modal-card modal-card-form">
+      <h3>Reset contraseña</h3>
+      <form id="form-user-password" class="stack">
+        <input type="hidden" name="id" id="pwd-user-id" />
+        <p id="pwd-user-label" class="hint" style="margin:0"></p>
+        <label>Nueva contraseña
+          <input name="password" id="pwd-new" type="password" minlength="6" required autocomplete="new-password" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost dark" id="modal-password-cancel">Cancelar</button>
+          <button type="submit" class="btn primary">Actualizar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- LOGIN -->
   <section id="view-login" class="view login-view">
     <div class="login-panel">
@@ -155,7 +205,37 @@
         </label>
         <button type="submit" class="btn primary">Iniciar sesión</button>
         <button type="button" class="btn secondary" id="btn-perfiles">Ver perfiles y permisos</button>
+        <button type="button" class="btn ghost dark" id="btn-mostrar-registro">Crear cuenta</button>
         <p id="login-error" class="error" hidden></p>
+      </form>
+
+      <form id="register-form" class="stack register-form" hidden>
+        <label>Usuario
+          <input name="username" minlength="4" required autocomplete="username" />
+        </label>
+        <label>Email
+          <input name="email" type="email" required autocomplete="email" />
+        </label>
+        <label>Nombre
+          <input name="firstName" required />
+        </label>
+        <label>Apellido
+          <input name="lastName" required />
+        </label>
+        <label>Contraseña
+          <input name="password" type="password" minlength="6" required autocomplete="new-password" />
+        </label>
+        <label>Perfil
+          <select name="role" required>
+            <option value="CLIENTE">CLIENTE</option>
+            <option value="OPERADOR">OPERADOR</option>
+            <option value="ADMIN">ADMIN</option>
+          </select>
+        </label>
+        <button type="submit" class="btn primary">Registrarme</button>
+        <button type="button" class="btn ghost dark" id="btn-cancelar-registro">Volver al login</button>
+        <p id="register-error" class="error" hidden></p>
+        <p id="register-ok" class="hint" hidden></p>
       </form>
 
       <div id="panel-perfiles" class="perfiles-panel" hidden>
@@ -196,7 +276,7 @@
             <tr>
               <td><strong>ADMIN</strong></td>
               <td><code>admin1 / admin123</code></td>
-              <td>Todas las pantallas + <strong>Reporte IA</strong> + <strong>Resilience</strong></td>
+              <td>Todas las pantallas + <strong>Usuarios</strong> + <strong>Reporte IA</strong> + <strong>Resilience</strong></td>
               <td><button type="button" class="btn primary btn-usar" data-user="admin1" data-pass="admin123">Usar</button></td>
             </tr>
           </tbody>
@@ -204,7 +284,7 @@
       </div>
 
       <p class="hint">Abre siempre: <a href="http://localhost" target="_blank" rel="noopener"><strong>http://localhost</strong></a> (no el archivo HTML).</p>
-      <p class="hint">Registro: Keycloak → <a href="http://localhost:8080" target="_blank" rel="noopener">localhost:8080</a> (realm urbanpark)</p>
+      <p class="hint">Registro: <strong>Crear cuenta</strong> (CLIENTE / OPERADOR / ADMIN) o pestaña Usuarios (ADMIN).</p>
     </div>
   </section>
 
@@ -222,6 +302,8 @@
         <button type="button" data-tab="ia" class="tab">IA</button>
         <button type="button" data-tab="reporte" class="tab">Reporte IA</button>
         <button type="button" data-tab="resilience" class="tab">Resilience</button>
+        <button type="button" data-tab="usuarios" class="tab">Usuarios</button>
+        <button type="button" data-tab="perfil" class="tab">Mi perfil</button>
         <button type="button" data-tab="token" class="tab">Sesión JWT</button>
       </nav>
       <button type="button" id="btn-logout" class="btn ghost">Salir</button>
@@ -261,8 +343,10 @@
       <div id="tab-tickets" class="panel" hidden>
         <div class="panel-head">
           <h2 id="tickets-title">Tickets entrada / salida</h2>
+          <button type="button" class="btn secondary" id="btn-sync-liberaciones">Sincronizar plazas</button>
         </div>
         <p id="tickets-scope-hint" class="hint" style="margin-top:0" hidden></p>
+        <p id="tickets-sync-hint" class="hint" style="margin-top:0" hidden></p>
         <div id="tickets-resumen" class="tickets-resumen" hidden></div>
         <form id="form-ticket" class="form-inline">
           <input name="placa" id="input-placa-ticket" list="lista-placas" placeholder="Placa" required autocomplete="off" />
@@ -337,6 +421,15 @@
           <button type="button" class="btn secondary" id="btn-resilience-stress">Stress ×5</button>
           <button type="button" class="btn ghost dark" id="btn-resilience-clear">Limpiar</button>
         </div>
+        <div class="resilience-actions form-inline" style="margin-top:0.55rem">
+          <button type="button" class="btn ghost dark" id="btn-espacios-stop">Detener ms-espacios</button>
+          <button type="button" class="btn secondary" id="btn-espacios-start">Iniciar ms-espacios</button>
+          <button type="button" class="btn ghost dark" id="btn-espacios-status">Estado ms-espacios</button>
+          <span id="espacios-demo-status" class="session-pill">—</span>
+        </div>
+        <p class="hint" style="margin-top:0">
+          Flujo sugerido: <strong>Detener</strong> → Probar 1 llamada (fallback) → <strong>Iniciar</strong> → Probar de nuevo (OK).
+        </p>
         <div id="resilience-stats" class="ocupacion resilience-stats"></div>
         <div id="resilience-status" class="ia-card resilience-status">
           <p>Pulsa <strong>Probar 1 llamada</strong> para ver Circuit Breaker + Retry en acción.</p>
@@ -345,6 +438,77 @@
         <pre id="resilience-out" class="code-box">—</pre>
         <h3 class="resilience-subtitle">Historial de pruebas</h3>
         <div id="resilience-log" class="list"></div>
+      </div>
+
+      <div id="tab-usuarios" class="panel" hidden>
+        <div class="panel-head">
+          <h2>Usuarios</h2>
+          <button type="button" class="btn secondary" id="btn-refresh-usuarios">Actualizar</button>
+        </div>
+        <p class="hint" style="margin-top:0">Mantenimiento via Keycloak (ms-auth). Solo ADMIN.</p>
+        <form id="form-usuario-crear" class="form-inline">
+          <input name="username" placeholder="Usuario" minlength="4" required />
+          <input name="email" type="email" placeholder="Email" required />
+          <input name="firstName" placeholder="Nombre" required />
+          <input name="lastName" placeholder="Apellido" required />
+          <input name="password" type="password" placeholder="Contraseña" minlength="6" required />
+          <select name="role" required>
+            <option value="CLIENTE">CLIENTE</option>
+            <option value="OPERADOR">OPERADOR</option>
+            <option value="ADMIN">ADMIN</option>
+          </select>
+          <button type="submit" class="btn primary">Crear</button>
+        </form>
+        <div class="table-wrap">
+          <table class="reporte-table" id="usuarios-table">
+            <thead>
+              <tr>
+                <th>Usuario</th>
+                <th>Nombre</th>
+                <th>Email</th>
+                <th>Roles</th>
+                <th>Estado</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="usuarios-tbody">
+              <tr><td colspan="6" class="empty-row">Cargando…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-perfil" class="panel" hidden>
+        <div class="panel-head">
+          <h2>Mi perfil</h2>
+          <button type="button" class="btn secondary" id="btn-refresh-perfil">Recargar</button>
+        </div>
+        <div class="perfil-grid">
+          <form id="form-perfil" class="stack perfil-form">
+            <h3>Datos personales</h3>
+            <p id="perfil-username" class="hint" style="margin:0"></p>
+            <label>Nombre
+              <input name="firstName" id="perfil-firstName" required />
+            </label>
+            <label>Apellido
+              <input name="lastName" id="perfil-lastName" required />
+            </label>
+            <label>Email
+              <input name="email" id="perfil-email" type="email" required />
+            </label>
+            <button type="submit" class="btn primary">Guardar perfil</button>
+          </form>
+          <form id="form-perfil-password" class="stack perfil-form">
+            <h3>Cambiar contraseña</h3>
+            <label>Contraseña actual
+              <input name="currentPassword" type="password" required autocomplete="current-password" />
+            </label>
+            <label>Nueva contraseña
+              <input name="newPassword" type="password" minlength="6" required autocomplete="new-password" />
+            </label>
+            <button type="submit" class="btn primary">Cambiar contraseña</button>
+          </form>
+        </div>
       </div>
 
       <div id="tab-token" class="panel" hidden>
@@ -357,6 +521,6 @@
     </main>
   </section>
 
-  <script src="js/app.js?v=43"></script>
+  <script src="js/app.js?v=47"></script>
 </body>
 </html>

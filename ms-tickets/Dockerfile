@@ -6,6 +6,8 @@ RUN apk add --no-cache maven && mvn -q -DskipTests package
 
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
+# CLI para demo Resilience (stop/start ms-espacios vía docker.sock)
+RUN apk add --no-cache docker-cli
 COPY --from=build /app/target/*.jar app.jar
 EXPOSE 8083
 ENTRYPOINT ["java","-jar","app.jar"]

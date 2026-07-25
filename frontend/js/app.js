@@ -19,6 +19,7 @@ const state = {
   resilienceLog: [],
   resilienceOk: 0,
   resilienceFail: 0,
+  usuariosCache: [],
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -89,10 +90,22 @@ function rolPrincipal() {
 
 /** Pantallas permitidas por perfil. */
 const TABS_POR_ROL = {
-  CLIENTE: ["plazas", "vehiculos", "tickets", "ia", "token"],
-  OPERADOR: ["plazas", "vehiculos", "tickets", "token"],
-  ADMIN: ["plazas", "vehiculos", "tickets", "ia", "reporte", "resilience", "token"],
+  CLIENTE: ["plazas", "vehiculos", "tickets", "ia", "perfil", "token"],
+  OPERADOR: ["plazas", "vehiculos", "tickets", "perfil", "token"],
+  ADMIN: ["plazas", "vehiculos", "tickets", "ia", "reporte", "resilience", "usuarios", "perfil", "token"],
 };
+
+const TAB_IDS = [
+  "plazas",
+  "vehiculos",
+  "tickets",
+  "ia",
+  "reporte",
+  "resilience",
+  "usuarios",
+  "perfil",
+  "token",
+];
 
 function puedeVerTab(tabId) {
   const rol = rolPrincipal();
@@ -119,7 +132,7 @@ function aplicarPermisosUi() {
     }
   });
 
-  ["plazas", "vehiculos", "tickets", "ia", "reporte", "resilience", "token"].forEach((name) => {
+  TAB_IDS.forEach((name) => {
     const panel = $("#tab-" + name);
     if (!panel) return;
     if (!permitidas.includes(name)) {
@@ -341,10 +354,19 @@ function cerrarModal(ok) {
 
 function irATab(id) {
   $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === id));
-  ["plazas", "vehiculos", "tickets", "ia", "reporte", "resilience", "token"].forEach((name) => {
+  TAB_IDS.forEach((name) => {
     const el = $("#tab-" + name);
     if (el) el.hidden = name !== id;
   });
+  if (id === "usuarios" && puedeVerTab("usuarios")) {
+    loadUsuarios().catch((e) => toast(e.message, "err"));
+  }
+  if (id === "perfil" && puedeVerTab("perfil")) {
+    loadPerfil().catch((e) => toast(e.message, "err"));
+  }
+  if (id === "resilience" && puedeVerTab("resilience")) {
+    refreshEspaciosDemoStatus().catch(() => {});
+  }
 }
 
 function llenarSelectPlazas(plazas, selectedCodigo) {
@@ -861,6 +883,19 @@ function renderTickets() {
     return;
   }
 
+  const pendientesSync = filtrados.filter((t) => t.liberacionPendiente).length;
+  const syncHint = $("#tickets-sync-hint");
+  if (syncHint) {
+    if (pendientesSync > 0) {
+      syncHint.hidden = false;
+      syncHint.textContent =
+        pendientesSync +
+        " pago(s) cobrado(s) con plaza aún por liberar (ms-espacios estaba caído). Pulsa «Sincronizar plazas» cuando el servicio esté UP.";
+    } else {
+      syncHint.hidden = true;
+    }
+  }
+
   $("#tickets-list").innerHTML = filtrados
     .map(
       (t) => `
@@ -869,6 +904,11 @@ function renderTickets() {
         <strong>${t.codigo}</strong> · ${t.placa} · plaza ${t.espacioCodigo || t.espacioId}
         ${iconoTipoVehiculo(tipoDeTicket(t), { sm: true })}
         <span class="badge-estado">${t.estado}</span>
+        ${
+          t.liberacionPendiente
+            ? `<span class="badge-estado badge-warn">Plaza pendiente sync</span>`
+            : ""
+        }
         <br/>
         ${detalleTicket(t)}
       </div>
@@ -901,17 +941,39 @@ function renderTickets() {
         const cerrado = await api("/api/tickets/" + btn.dataset.cerrar + "/cerrar", {
           method: "POST",
         });
-        toast(
-          `Ticket cerrado. Cobrado: $${Number(cerrado.montoTotal || estimado).toFixed(2)}`,
-          "ok"
-        );
+        if (cerrado.liberacionPendiente) {
+          toast(
+            `Cobrado $${Number(cerrado.montoTotal || estimado).toFixed(2)}. Plaza quedará libre al sincronizar (ms-espacios estaba caído).`,
+            "info"
+          );
+        } else {
+          toast(
+            `Ticket cerrado. Cobrado: $${Number(cerrado.montoTotal || estimado).toFixed(2)}`,
+            "ok"
+          );
+        }
         await loadTickets();
-        await loadPlazas();
+        await loadPlazas().catch(() => {});
       } catch (e) {
         toast(e.message, "err");
       }
     });
   });
+}
+
+async function sincronizarLiberacionesPendientes(mostrarToast = true) {
+  try {
+    const r = await api("/api/tickets/sincronizar-liberaciones", { method: "POST" });
+    if (mostrarToast) {
+      toast(r.mensaje || "Sincronización lista", r.liberadas > 0 ? "ok" : "info");
+    }
+    await loadTickets().catch(() => {});
+    await loadPlazas().catch(() => {});
+    return r;
+  } catch (e) {
+    if (mostrarToast) toast(e.message, "err");
+    throw e;
+  }
 }
 
 // Events
@@ -950,6 +1012,172 @@ $("#btn-logout").addEventListener("click", () => {
   showLogin();
 });
 
+function mostrarRegistro(show) {
+  $("#login-form").hidden = !!show;
+  $("#register-form").hidden = !show;
+  $("#login-error").hidden = true;
+  $("#register-error").hidden = true;
+  $("#register-ok").hidden = true;
+}
+
+$("#btn-mostrar-registro")?.addEventListener("click", () => mostrarRegistro(true));
+$("#btn-cancelar-registro")?.addEventListener("click", () => mostrarRegistro(false));
+
+$("#register-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const err = $("#register-error");
+  const ok = $("#register-ok");
+  err.hidden = true;
+  ok.hidden = true;
+  const fd = new FormData(e.target);
+  try {
+    const res = await fetch("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: String(fd.get("username") || "").trim(),
+        email: String(fd.get("email") || "").trim(),
+        firstName: String(fd.get("firstName") || "").trim(),
+        lastName: String(fd.get("lastName") || "").trim(),
+        password: fd.get("password"),
+        role: fd.get("role") || "CLIENTE",
+      }),
+    });
+    if (!res.ok) {
+      const raw = await res.text();
+      throw new Error(mensajeAmigable(res.status, raw, "/api/auth/register"));
+    }
+    const data = await res.json().catch(() => ({}));
+    ok.textContent =
+      "Cuenta creada como " + (data.role || fd.get("role") || "CLIENTE") + ". Ya puedes iniciar sesión.";
+    ok.hidden = false;
+    $("#username").value = String(fd.get("username") || "").trim();
+    $("#password").value = "";
+    e.target.reset();
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.hidden = false;
+  }
+});
+
+$("#btn-refresh-usuarios")?.addEventListener("click", () =>
+  loadUsuarios().catch((e) => toast(e.message, "err"))
+);
+
+$("#form-usuario-crear")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api("/api/admin/users", {
+      method: "POST",
+      body: JSON.stringify({
+        username: String(fd.get("username") || "").trim(),
+        email: String(fd.get("email") || "").trim(),
+        firstName: String(fd.get("firstName") || "").trim(),
+        lastName: String(fd.get("lastName") || "").trim(),
+        password: fd.get("password"),
+        role: fd.get("role"),
+      }),
+    });
+    toast("Usuario creado", "ok");
+    e.target.reset();
+    await loadUsuarios();
+  } catch (ex) {
+    toast(ex.message, "err");
+  }
+});
+
+$("#modal-user-cancel")?.addEventListener("click", cerrarModalUser);
+$("#modal-user")?.addEventListener("click", (e) => {
+  if (e.target.id === "modal-user") cerrarModalUser();
+});
+
+$("#form-user-edit")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = $("#edit-user-id").value;
+  const role = $("#edit-role").value;
+  try {
+    await api("/api/admin/users/" + id, {
+      method: "PUT",
+      body: JSON.stringify({
+        email: $("#edit-email").value.trim(),
+        firstName: $("#edit-firstName").value.trim(),
+        lastName: $("#edit-lastName").value.trim(),
+        enabled: $("#edit-enabled").checked,
+      }),
+    });
+    await api("/api/admin/users/" + id + "/roles", {
+      method: "PUT",
+      body: JSON.stringify({ role }),
+    });
+    toast("Usuario actualizado", "ok");
+    cerrarModalUser();
+    await loadUsuarios();
+  } catch (ex) {
+    toast(ex.message, "err");
+  }
+});
+
+$("#modal-password-cancel")?.addEventListener("click", cerrarModalPassword);
+$("#modal-password")?.addEventListener("click", (e) => {
+  if (e.target.id === "modal-password") cerrarModalPassword();
+});
+
+$("#form-user-password")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = $("#pwd-user-id").value;
+  try {
+    await api("/api/admin/users/" + id + "/password", {
+      method: "PUT",
+      body: JSON.stringify({ password: $("#pwd-new").value }),
+    });
+    toast("Contraseña actualizada", "ok");
+    cerrarModalPassword();
+  } catch (ex) {
+    toast(ex.message, "err");
+  }
+});
+
+$("#btn-refresh-perfil")?.addEventListener("click", () =>
+  loadPerfil().catch((e) => toast(e.message, "err"))
+);
+
+$("#form-perfil")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/perfil/me", {
+      method: "PUT",
+      body: JSON.stringify({
+        firstName: $("#perfil-firstName").value.trim(),
+        lastName: $("#perfil-lastName").value.trim(),
+        email: $("#perfil-email").value.trim(),
+      }),
+    });
+    toast("Perfil actualizado", "ok");
+    await loadPerfil();
+  } catch (ex) {
+    toast(ex.message, "err");
+  }
+});
+
+$("#form-perfil-password")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api("/api/perfil/me/password", {
+      method: "PUT",
+      body: JSON.stringify({
+        currentPassword: fd.get("currentPassword"),
+        newPassword: fd.get("newPassword"),
+      }),
+    });
+    toast("Contraseña cambiada", "ok");
+    e.target.reset();
+  } catch (ex) {
+    toast(ex.message, "err");
+  }
+});
+
 $$(".tab").forEach((tab) => {
   tab.addEventListener("click", () => {
     if (!puedeVerTab(tab.dataset.tab)) {
@@ -959,6 +1187,130 @@ $$(".tab").forEach((tab) => {
     irATab(tab.dataset.tab);
   });
 });
+
+function rolPrincipalDeUsuario(roles) {
+  const r = roles || [];
+  if (r.includes("ADMIN")) return "ADMIN";
+  if (r.includes("OPERADOR")) return "OPERADOR";
+  if (r.includes("CLIENTE")) return "CLIENTE";
+  return r[0] || "—";
+}
+
+function escHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function loadUsuarios() {
+  const tbody = $("#usuarios-tbody");
+  if (!tbody) return;
+  tbody.innerHTML = `<tr><td colspan="6" class="empty-row">Cargando…</td></tr>`;
+  const list = await api("/api/admin/users");
+  state.usuariosCache = list || [];
+  if (!state.usuariosCache.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-row">Sin usuarios</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = state.usuariosCache
+    .map((u) => {
+      const roles = (u.roles || []).join(", ") || "—";
+      const nombre = [u.firstName, u.lastName].filter(Boolean).join(" ") || "—";
+      const estado = u.enabled ? "Activo" : "Inactivo";
+      return `<tr data-id="${escHtml(u.id)}">
+        <td><strong>${escHtml(u.username)}</strong></td>
+        <td>${escHtml(nombre)}</td>
+        <td>${escHtml(u.email || "—")}</td>
+        <td>${escHtml(roles)}</td>
+        <td><span class="session-pill">${estado}</span></td>
+        <td class="user-actions">
+          <button type="button" class="btn secondary btn-sm" data-edit="${escHtml(u.id)}">Editar</button>
+          <button type="button" class="btn ghost dark btn-sm" data-pwd="${escHtml(u.id)}">Password</button>
+          <button type="button" class="btn ghost dark btn-sm" data-toggle="${escHtml(u.id)}">
+            ${u.enabled ? "Desactivar" : "Activar"}
+          </button>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  tbody.querySelectorAll("[data-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const u = state.usuariosCache.find((x) => x.id === btn.dataset.edit);
+      if (u) abrirModalUser(u);
+    });
+  });
+  tbody.querySelectorAll("[data-pwd]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const u = state.usuariosCache.find((x) => x.id === btn.dataset.pwd);
+      if (u) abrirModalPassword(u.id, u.username);
+    });
+  });
+  tbody.querySelectorAll("[data-toggle]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const u = state.usuariosCache.find((x) => x.id === btn.dataset.toggle);
+      if (!u) return;
+      const enabled = !u.enabled;
+      const ok = await confirmar(
+        enabled ? "Activar usuario" : "Desactivar usuario",
+        enabled ? "¿Activar este usuario?" : "¿Desactivar este usuario?"
+      );
+      if (!ok) return;
+      try {
+        await api("/api/admin/users/" + u.id, {
+          method: "PUT",
+          body: JSON.stringify({
+            email: u.email,
+            firstName: u.firstName,
+            lastName: u.lastName,
+            enabled,
+          }),
+        });
+        toast(enabled ? "Usuario activado" : "Usuario desactivado", "ok");
+        await loadUsuarios();
+      } catch (e) {
+        toast(e.message, "err");
+      }
+    });
+  });
+}
+
+function abrirModalUser(u) {
+  $("#edit-user-id").value = u.id;
+  $("#edit-firstName").value = u.firstName || "";
+  $("#edit-lastName").value = u.lastName || "";
+  $("#edit-email").value = u.email || "";
+  $("#edit-role").value = rolPrincipalDeUsuario(u.roles);
+  $("#edit-enabled").checked = !!u.enabled;
+  $("#modal-user-title").textContent = "Editar · " + (u.username || "");
+  $("#modal-user").hidden = false;
+}
+
+function cerrarModalUser() {
+  $("#modal-user").hidden = true;
+}
+
+function abrirModalPassword(id, username) {
+  $("#pwd-user-id").value = id;
+  $("#pwd-user-label").textContent = "Usuario: " + (username || id);
+  $("#pwd-new").value = "";
+  $("#modal-password").hidden = false;
+}
+
+function cerrarModalPassword() {
+  $("#modal-password").hidden = true;
+}
+
+async function loadPerfil() {
+  const me = await api("/api/perfil/me");
+  $("#perfil-username").textContent =
+    "Usuario: " + (me.username || "") + " · Roles: " + ((me.roles || []).join(", ") || "—");
+  $("#perfil-firstName").value = me.firstName || "";
+  $("#perfil-lastName").value = me.lastName || "";
+  $("#perfil-email").value = me.email || "";
+}
 
 $("#btn-refresh-plazas").addEventListener("click", () =>
   loadPlazas().catch((e) => toast(e.message, "err"))
@@ -1099,6 +1451,70 @@ $("#btn-resilience-clear").addEventListener("click", () => {
   state.resilienceFail = 0;
   renderResiliencePanel(null);
   toast("Historial Resilience limpiado", "info");
+});
+
+async function refreshEspaciosDemoStatus() {
+  const pill = $("#espacios-demo-status");
+  if (!pill || !puedeVerTab("resilience")) return;
+  try {
+    const s = await api("/api/tickets/demo/espacios/status");
+    pill.textContent = s.running ? "ms-espacios: UP" : "ms-espacios: DOWN";
+  } catch (e) {
+    pill.textContent = "estado: ?";
+  }
+}
+
+$("#btn-espacios-status")?.addEventListener("click", () => {
+  refreshEspaciosDemoStatus()
+    .then(() => toast("Estado actualizado", "info"))
+    .catch((e) => toast(e.message, "err"));
+});
+
+$("#btn-espacios-stop")?.addEventListener("click", async () => {
+  const ok = await confirmar(
+    "Detener ms-espacios",
+    "¿Detener el contenedor ms-espacios? Luego prueba Resilience para ver el fallback."
+  );
+  if (!ok) return;
+  try {
+    const r = await api("/api/tickets/demo/espacios/stop", { method: "POST" });
+    toast(r.mensaje || "ms-espacios detenido", "ok");
+    await refreshEspaciosDemoStatus();
+  } catch (e) {
+    toast(e.message, "err");
+  }
+});
+
+$("#btn-espacios-start")?.addEventListener("click", async () => {
+  try {
+    const r = await api("/api/tickets/demo/espacios/start", { method: "POST" });
+    toast(r.mensaje || "ms-espacios iniciado", "ok");
+    await refreshEspaciosDemoStatus();
+    // Esperar a que el servicio levante y liberar plazas de pagos hechos offline
+    toast("Sincronizando plazas pendientes…", "info");
+    await new Promise((resolve) => setTimeout(resolve, 8000));
+    try {
+      if (rolPrincipal() === "ADMIN") {
+        await api("/api/tickets/reconciliar-plazas", { method: "POST" });
+      }
+      const sync = await sincronizarLiberacionesPendientes(true);
+      if (sync && sync.liberadas > 0) {
+        toast("Pagos verificados: plazas liberadas y disponibles", "ok");
+      }
+    } catch (syncErr) {
+      toast(
+        "ms-espacios inició, pero aún no sincroniza. Usa «Sincronizar plazas» en Tickets.",
+        "info"
+      );
+    }
+    await refreshEspaciosDemoStatus();
+  } catch (e) {
+    toast(e.message, "err");
+  }
+});
+
+$("#btn-sync-liberaciones")?.addEventListener("click", () => {
+  sincronizarLiberacionesPendientes(true).catch(() => {});
 });
 
 function renderResiliencePanel(last) {

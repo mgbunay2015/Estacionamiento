@@ -37,4 +37,12 @@ public class Ticket {
 
     /** Usuario Keycloak (preferred_username) dueño del ticket. */
     private String usuario;
+
+    /**
+     * true si el ticket ya se cobró/cerró pero no se pudo liberar la plaza
+     * (p. ej. ms-espacios caído). Se limpia al sincronizar cuando el servicio vuelve.
+     */
+    @Builder.Default
+    @Column(nullable = false)
+    private Boolean liberacionPendiente = false;
 }

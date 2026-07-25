@@ -13,4 +13,7 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
     List<Ticket> findByPlacaIgnoreCase(String placa);
     List<Ticket> findByUsuarioIgnoreCase(String usuario);
     List<Ticket> findByUsuarioIgnoreCaseAndEstado(String usuario, String estado);
+    List<Ticket> findByLiberacionPendienteTrue();
+    List<Ticket> findByUsuarioIgnoreCaseAndLiberacionPendienteTrue(String usuario);
+    long countByLiberacionPendienteTrue();
 }

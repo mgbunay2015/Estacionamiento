@@ -42,10 +42,24 @@
       "serviceAccountsEnabled": true,
       "directAccessGrantsEnabled": true,
       "standardFlowEnabled": true,
-      "protocol": "openid-connect"
+      "protocol": "openid-connect",
+      "fullScopeAllowed": true
     }
   ],
   "users": [
+    {
+      "username": "service-account-urbanpark-backend",
+      "enabled": true,
+      "serviceAccountClientId": "urbanpark-backend",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users",
+          "query-users",
+          "view-realm"
+        ]
+      }
+    },
     {
       "username": "cliente1",
       "enabled": true,

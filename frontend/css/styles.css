@@ -1063,6 +1063,10 @@ input:focus, select:focus, textarea:focus {
 .ticket-abierto .badge-estado {
   background: var(--teal);
 }
+.badge-estado.badge-warn {
+  background: #c9a012;
+  color: #12171c !important;
+}
 .row small .muted {
   color: var(--muted);
   font-weight: 400;
@@ -1515,6 +1519,70 @@ input:focus, select:focus, textarea:focus {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* —— Usuarios / perfil —— */
+.user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.btn-sm {
+  padding: 0.28rem 0.55rem;
+  font-size: 0.78rem;
+}
+.perfil-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1.25rem;
+  margin-top: 0.5rem;
+}
+.perfil-form {
+  padding: 1rem 1.1rem;
+  background: rgba(14, 19, 24, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.perfil-form h3 {
+  margin: 0 0 0.35rem;
+  font-family: "Bebas Neue", sans-serif;
+  letter-spacing: 0.06em;
+  font-weight: 400;
+  font-size: 1.35rem;
+}
+.perfil-form label,
+.modal-card-form label,
+.register-form label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: #c5ccd3;
+}
+.perfil-form input,
+.modal-card-form input,
+.modal-card-form select,
+.register-form input,
+.register-form select {
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0e1318;
+  color: #e8ece5;
+  font: inherit;
+}
+.check-row {
+  display: flex !important;
+  align-items: center;
+  gap: 0.5rem;
+  grid-template-columns: none !important;
+}
+.check-row input {
+  width: auto !important;
+}
+.modal-card-form {
+  width: min(420px, 92vw);
+}
+.register-form {
+  margin-top: 0.5rem;
 }
 
 /* —— Responsive —— */
